@@ -28,7 +28,7 @@ jobs:
           get v1/users/validate.json auth
           jq -e '.user_id != null' auth >/dev/null
           get v3/mods/7318624478912/files files
-          jq -r '(.data // .)[] | [.id,.game_scoped_id,.category] | @tsv' files | head -20
-          jq -e 'any((.data // .)[]; (.id|tostring)=="8754885")' files >/dev/null
+          jq -r '.data.mod_files[] | [.id,.is_active,.versions_count] | @tsv' files
+          jq -e 'any( .data.mod_files[]; (.id|tostring)=="8754885")' files >/dev/null
           echo "CHIM file 8754885 verified"
 
