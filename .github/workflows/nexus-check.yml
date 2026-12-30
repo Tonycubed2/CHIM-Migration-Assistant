@@ -1,0 +1,34 @@
+name: Check Nexus access
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency:
+  group: chim-nexus
+  cancel-in-progress: false
+jobs:
+  nexus:
+    if: github.ref == 'refs/heads/main'
+    environment: nexus
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Authenticate and verify CHIM listing (GET only)
+        env:
+          KEY: ${{ secrets.NEXUSMODS_API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$KEY"
+          get() {
+            local code
+            code=$(curl -sS --max-time 45 -H "apikey: $KEY" -A CHIM-Migration-Assistant -o "$2" -w '%{http_code}' "https://api.nexusmods.com/$1")
+            echo "$2 HTTP $code"
+            test "$code" = 200
+          }
+          get v1/users/validate.json auth
+          jq -e '.user_id != null' auth >/dev/null
+          get v3/mods/7318624478912/files files
+          jq -r '(.data // .)[] | [.id,.game_scoped_id,.category] | @tsv' files | head -20
+          jq -e 'any((.data // .)[]; (.id|tostring)=="8754885")' files >/dev/null
+          echo "CHIM file 8754885 verified"
+
