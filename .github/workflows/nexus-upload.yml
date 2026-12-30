@@ -1,0 +1,70 @@
+name: Update CHIM Windows file on Nexus
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version without v (for example 0.5-beta.1)
+        type: string
+        required: true
+      publish:
+        description: Publish to Nexus (leave unchecked for a dry run)
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: chim-nexus
+  cancel-in-progress: false
+jobs:
+  nexus:
+    if: github.ref == 'refs/heads/main'
+    environment: nexus
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify the GitHub release and ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$V" =~ ^[0-9]+([.][0-9]+){1,3}(-[a-zA-Z0-9.]+)?$ ]]
+          file="CHIM-Migration-Assistant-$V-Windows.zip"
+          gh release download "v$V" -R "$GITHUB_REPOSITORY" -p "$file" -p SHA256SUMS.txt
+          hash=$(awk -v f="$file" '$2==f {print $1}' SHA256SUMS.txt)
+          [[ "$hash" =~ ^[0-9a-fA-F]{64}$ ]]
+          echo "$hash  $file" | sha256sum -c -
+          unzip -tq "$file"
+      - name: Verify active Nexus target and check for repeat releases
+        env:
+          KEY: ${{ secrets.NEXUSMODS_API_KEY }}
+          V: ${{ inputs.version }}
+          APPLY: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          get() { curl -fsS --max-time 40 -A CHIM-Migration-Assistant -H "apikey: $KEY" "https://api.nexusmods.com/v3/$1"; }
+          get mods/7318624478912/files | jq -e 'any(.data.mod_files[]; .id=="8754885" and .is_active)' >/dev/null
+          get mod-files/8754885/versions > versions.json
+          jq -e '.data.versions|length>0' versions.json >/dev/null
+          if [[ "$APPLY" == true ]]; then
+            [[ "$V" != 0.5-beta.1 ]]
+            jq -e --arg v "$V" 'all(.data.versions[]; ((.version // .file.version // "") | ltrimstr("v")) as $n | $n!="" and $n!=$v)' versions.json >/dev/null
+          fi
+      - name: Publish new Windows version (manual download only)
+        if: inputs.publish
+        uses: Nexus-Mods/upload-action@63b8e77630af2d367f4c5bb27a5f5f926485d427
+        with:
+          api_key: ${{ secrets.NEXUSMODS_API_KEY }}
+          file_id: '8754885'
+          mod_id: '7318624478912'
+          filename: CHIM-Migration-Assistant-${{ inputs.version }}-Windows.zip
+          version: ${{ inputs.version }}
+          display_name: CHIM Migration Assistant
+          description: Manual download. Extract outside Skyrim and MO2. Back up before running this experimental utility.
+          category: main
+          allow_mod_manager_download: 'false'
+          primary_mod_manager_download: 'false'
+          archive_existing_version: 'false'
+          update_mod_version: 'true'
+
